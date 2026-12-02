@@ -7,3 +7,4 @@ t3dotgg/tstack       11e37a74d0a6868c121cd0910ab2b3bd9873b92a  skills           
 cursor/plugins       a5539b15a3d56e04992565aafee2b37051329ce3  pstack/skills           unslop typescript-best-practices show-me-your-work
 cursor/plugins       a5539b15a3d56e04992565aafee2b37051329ce3  cursor-team-kit/skills  verify-this
 mattpocock/skills    5863806dd4e15c63174bee4e7515a4256792ecfa  skills/engineering      tdd grill-with-docs improve-codebase-architecture prototype
+mattpocock/skills    5863806dd4e15c63174bee4e7515a4256792ecfa  skills/productivity     handoff
