@@ -11,25 +11,28 @@
 //
 // Every image and video in the folder is attached. The gh-pr-artifact extension points
 // each Markdown reference to one of them at its upload, and appends any the report
-// doesn't show. Before uploading, GitHub's own renderer lists the images the report
-// shows, and the script refuses one it can't attach (missing, outside the folder, a
-// symlink, an unsupported type), so no broken image is published. HTML media tags are
-// refused because the extension doesn't rewrite them.
+// doesn't show. Two checks keep broken images off the PR:
+//   before uploading, GitHub's own renderer lists the images the report shows, and the
+//   script refuses one it can't attach (missing, outside the folder, a symlink, an
+//   unsupported type, a name that differs in case or has ?query or #fragment);
+//   after publishing, it reads the stored artifact back and renders it. A local image
+//   still there is one the extension could not link (one inside a footnote or a block
+//   quote, say), so the artifact is rolled back and the run refused.
+// HTML media tags are refused up front, because the extension never rewrites them.
 //
 // It also refuses when head.txt is not the PR's head commit, or proof.md is blank. A later
 // push hides the artifact from the PR's default view, so stale proof never looks current.
 // Exit codes: 0 published, 1 refused, 2 usage or missing tool, 3 GitHub failed.
 import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 // File types this script attaches; GitHub serves each from a private user-attachments link.
 const MEDIA = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.mp4', '.mov']);
 const MAX_ATTACHMENTS = 50; // the extension's limit per command
 const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
-const HTML_MEDIA = /<\s*(img|picture|source|video)\b/i;
+const HTML_MEDIA = /<(?:img|image|picture|source|video)(?=[\s/>])/i;
 const REMOTE = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
-const BODY_FILE = '.pr-proof-artifact-body.md';
 
 class Refusal extends Error {}
 class UsageError extends Error {}
@@ -84,19 +87,35 @@ function mediaFiles(dir) {
   return files;
 }
 
-// The local images GitHub would show for this Markdown, as written in it.
+// The local images GitHub shows for this Markdown, as written in it.
 function renderedLocalImages(markdown) {
   const res = gh(['api', 'markdown', '-f', 'mode=markdown', '-F', 'text=@-'], { input: markdown });
   if (res.status !== 0) throw new GitHubError(`GitHub could not render the report: ${(res.stderr || res.stdout).trim()}`);
   const srcs = [...res.stdout.matchAll(/<img\b[^>]*?\ssrc="([^"]*)"/g)].map((m) => m[1].replace(/&amp;/g, '&'));
-  return srcs.filter((src) => src && !REMOTE.test(src));
+  return [...new Set(srcs.filter((src) => src && !REMOTE.test(src)))];
 }
 
-// Why a local image can't be attached, or null when it can.
+// Whether every folder and file name on the way to rel exists with exactly this case.
+// A case-insensitive disk finds D.png for d.png; GitHub and the extension don't.
+function existsExactCase(dir, rel) {
+  let at = dir;
+  for (const part of rel.split(sep)) {
+    try {
+      if (!readdirSync(at).includes(part)) return false;
+    } catch {
+      return false;
+    }
+    at = join(at, part);
+  }
+  return true;
+}
+
+// Why a local image can't be attached, or null when it can. The path is looked up the way
+// the extension looks it up: percent-decoded, with nothing stripped.
 function whyNotAttached(src, dir, files) {
-  let path = src.split(/[?#]/)[0];
+  let path = src;
   try {
-    path = decodeURIComponent(path);
+    path = decodeURIComponent(src);
   } catch {
     // keep it as written
   }
@@ -104,13 +123,41 @@ function whyNotAttached(src, dir, files) {
   if (files.has(full)) return null;
   const rel = relative(dir, full);
   if (rel.startsWith('..') || isAbsolute(rel)) return `${src} is outside the proof folder; copy it in`;
-  // A case-insensitive disk finds D.png for d.png, but GitHub and the extension don't.
-  if (!existsSync(full) || !readdirSync(dirname(full)).includes(basename(full))) {
-    return `${src} is not in the proof folder (the name must match exactly, including case)`;
-  }
+  if (!existsExactCase(dir, rel)) return `${src} is not in the proof folder (the path must match a file exactly, including case, with no ?query or #fragment)`;
   if (lstatSync(full).isSymbolicLink()) return `${src} is a symbolic link; copy the real file into the folder`;
   if (!MEDIA.has(extname(full).toLowerCase())) return `${src}: only ${[...MEDIA].join(' ')} files are attached`;
   return `${src} is a second name for a file that is attached under another name; use one name`;
+}
+
+// The stored artifact and its versions, newest first.
+function storedArtifact(url, number) {
+  const m = url.match(/^https:\/\/([^/]+)\/([^/]+)\/([^/]+)\/pull\/(\d+)/);
+  if (!m) throw new GitHubError(`can't read the repository from ${url}`);
+  const res = gh(['api', '--hostname', m[1], `repos/${m[2]}/${m[3]}/pulls/${m[4]}/artifacts/${number}`]);
+  if (res.status !== 0) throw new GitHubError(`could not read back artifact ${number}: ${(res.stderr || res.stdout).trim()}`);
+  return JSON.parse(res.stdout);
+}
+
+// Puts the artifact back as it was before this run: the previous version, or none.
+function rollBack(url, number, versions) {
+  const previous = versions[1];
+  const res = previous
+    ? gh(['pr-artifact', 'edit', url, number, '--restore-version', String(previous.version)])
+    : gh(['pr-artifact', 'delete', url, number, '--yes']);
+  if (res.status !== 0) throw new GitHubError(`artifact ${number} has broken images and could not be rolled back: ${(res.stderr || res.stdout).trim()}. Fix it with gh pr-artifact.`);
+  return previous ? `restored version ${previous.version}` : 'deleted it';
+}
+
+// Writes the body into the proof folder, where the extension resolves the report's paths,
+// under a name no other file or run has.
+function writeBodyFile(dir, body) {
+  const name = `.pr-proof-artifact-body-${process.pid}-${Date.now()}.md`;
+  try {
+    writeFileSync(join(dir, name), body, { flag: 'wx' });
+  } catch (err) {
+    throw new Refusal(`can't write a file in ${dir}: ${err.message}`);
+  }
+  return name;
 }
 
 function main() {
@@ -137,28 +184,34 @@ function main() {
   if (opts.requireReadme && !readme.trim()) throw new Refusal(`${join(opts.dir, 'README.md')} must say where the proof ran and what data it shows`);
   const body = readme.trim() ? `${readme.trim()}\n\n---\n\n${report}` : report;
   if (HTML_MEDIA.test(body)) {
-    throw new Refusal('the report has an HTML <img>, <picture>, <source> or <video> tag, which is never attached. Show every image as ![alt](path), even in examples.');
+    throw new Refusal('the report has an HTML <img>, <image>, <picture>, <source> or <video> tag, which is never attached. Show every image as ![alt](path), even in examples.');
   }
 
   const files = mediaFiles(opts.dir);
   if (files.size > MAX_ATTACHMENTS) throw new Refusal(`the folder has ${files.size} images and videos; at most ${MAX_ATTACHMENTS} can be attached`);
-  const problems = [...new Set(renderedLocalImages(body))].map((src) => whyNotAttached(src, opts.dir, files)).filter(Boolean);
+  const problems = renderedLocalImages(body).map((src) => whyNotAttached(src, opts.dir, files)).filter(Boolean);
   if (problems.length) throw new Refusal(`the report shows images that can't be attached:\n  ${problems.join('\n  ')}`);
 
-  // The body file sits in the proof folder, where the extension resolves the report's paths.
-  const bodyFile = join(opts.dir, BODY_FILE);
-  writeFileSync(bodyFile, body);
+  const bodyFile = writeBodyFile(opts.dir, body);
+  let res;
   try {
     const attach = [...files.values()].flatMap((rel) => ['--attach', rel]);
-    const res = gh(['pr-artifact', 'publish', url, ...repoArgs, '--name', opts.name, '--body-file', BODY_FILE, '--commit', head, ...attach], { cwd: opts.dir });
-    if (res.status !== 0) throw new GitHubError(`gh pr-artifact publish failed: ${(res.stderr || res.stdout).trim()}`);
-    const line = res.stdout.split('\n').find((l) => /^(created|updated)\t\d+\t/.test(l));
-    const number = line ? line.split('\t')[1] : null;
-    const where = number ? `${url}/artifacts/${number}` : `${url}/artifacts`;
-    process.stdout.write(`${line ? line.split('\t')[0] : 'published'} ${opts.name} artifact for ${head.slice(0, 12)}, ${files.size} attachment(s): ${where}\n`);
+    res = gh(['pr-artifact', 'publish', url, ...repoArgs, '--name', opts.name, '--body-file', bodyFile, '--commit', head, ...attach], { cwd: opts.dir });
   } finally {
-    rmSync(bodyFile, { force: true });
+    rmSync(join(opts.dir, bodyFile), { force: true });
   }
+  if (res.status !== 0) throw new GitHubError(`gh pr-artifact publish failed: ${(res.stderr || res.stdout).trim()}`);
+  const line = res.stdout.split('\n').find((l) => /^(created|updated)\t\d+\t/.test(l));
+  if (!line) throw new GitHubError(`published, but could not read the artifact number to check it: ${res.stdout.trim()}`);
+  const [action, number] = line.split('\t');
+
+  const stored = storedArtifact(url, number);
+  const left = renderedLocalImages(stored.artifact.body);
+  if (left.length) {
+    const undone = rollBack(url, number, stored.versions ?? []);
+    throw new Refusal(`the extension could not link ${left.join(', ')}, so the artifact would show broken images; ${undone}. Show each image as an inline ![alt](path), not inside a footnote or a block quote, and publish again.`);
+  }
+  process.stdout.write(`${action} ${opts.name} artifact for ${head.slice(0, 12)}, ${files.size} attachment(s), images checked: ${url}/artifacts/${number}\n`);
 }
 
 try {
