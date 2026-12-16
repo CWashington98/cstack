@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -29,6 +29,7 @@ if (args[0] === 'pr' && args[1] === 'view') {
   process.exit(0);
 }
 if (args[0] === 'pr-artifact' && args[1] === 'publish') {
+  if (process.env.FAKE_PUBLISH_FAIL) { process.stderr.write('HTTP 422: Validation failed'); process.exit(1); }
   const i = args.indexOf('--body-file');
   entry.body = fs.readFileSync(args[i + 1], 'utf8');
   entry.attachedExist = args.flatMap((a, j) => (args[j - 1] === '--attach' ? [fs.existsSync(a.split('#')[0])] : []));
@@ -82,7 +83,7 @@ test('publishes proof.md pinned to head.txt, with every local image attached', (
   const { args, body, attachedExist } = r.publishes[0];
   assert.equal(flagValue(args, '--name'), 'proof');
   assert.equal(flagValue(args, '--commit'), HEAD);
-  assert.deepEqual(flagValues(args, '--attach').sort(), ['./before.png#before', 'shots/after.png#after']);
+  assert.deepEqual(flagValues(args, '--attach').sort(), ['before.png#before', 'shots/after.png#after']);
   assert.ok(attachedExist.every(Boolean), 'gh runs where the attached paths resolve');
   assert.match(body, /!\[after\]\(shots\/after\.png\)/);
   assert.match(r.stdout, new RegExp(`${PR_URL}/artifacts/7`));
@@ -170,4 +171,105 @@ test('passes --repo and --name through', () => {
   const { args } = r.publishes[0];
   assert.equal(flagValue(args, '-R'), 'acme/app');
   assert.equal(flagValue(args, '--name'), 'proof-ios');
+});
+
+// Review round 1 (claims-auditor, 2026-12-16): cases that published broken images or
+// leaked a file from outside the folder.
+
+test('refuses a symlink that points outside the proof folder', () => {
+  const env = setup({ files: { 'proof.md': '![x](leak.png)\n' } });
+  writeFileSync(join(env.root, 'outside.txt'), 'SECRET');
+  symlinkSync(join(env.root, 'outside.txt'), join(env.proof, 'leak.png'));
+  const r = run(env, ['12', env.proof]);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /outside/);
+  assert.equal(r.publishes.length, 0);
+});
+
+test('refuses an absolute image path', () => {
+  const env = setup({ files: { 'proof.md': '![x](/tmp/x.png)\n' } });
+  const r = run(env, ['12', env.proof]);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /outside/);
+  assert.equal(r.publishes.length, 0);
+});
+
+for (const [label, report] of [
+  ['a path with spaces', '![shot](<my shot.png>)\n'],
+  ['an HTML <img> tag', '<img src="h.png" width="300">\n'],
+  ['a reference-style image', '![r][img]\n\n[img]: r.png\n'],
+  ['alt text with brackets', '![a [b] c](b.png)\n'],
+]) {
+  test(`refuses ${label} instead of publishing a broken image`, () => {
+    const env = setup({ files: { 'proof.md': report, 'my shot.png': 'png', 'h.png': 'png', 'r.png': 'png', 'b.png': 'png' } });
+    const r = run(env, ['12', env.proof]);
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, /!\[alt\]\(path\)/);
+    assert.equal(r.publishes.length, 0);
+  });
+}
+
+test('ignores image syntax inside code blocks and inline code', () => {
+  const env = setup({ files: { 'proof.md': 'Use `![x](missing.png)` like this:\n\n```md\n![y](also-missing.png)\n<img src="z.png">\n```\n' } });
+  const r = run(env, ['12', env.proof]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(flagValues(r.publishes[0].args, '--attach'), []);
+});
+
+test('attaches images the README shows, and refuses a missing one', () => {
+  const ok = setup({ files: { 'proof.md': 'x\n', 'README.md': 'Where: ![env](env.png)\n', 'env.png': 'png' } });
+  const r = run(ok, ['12', ok.proof]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(flagValues(r.publishes[0].args, '--attach'), ['env.png#env']);
+
+  const bad = setup({ files: { 'proof.md': 'x\n', 'README.md': '![env](gone.png)\n' } });
+  const r2 = run(bad, ['12', bad.proof]);
+  assert.equal(r2.status, 1);
+  assert.equal(r2.publishes.length, 0);
+});
+
+test('one file written two ways is attached once, under one path', () => {
+  const env = setup({ files: { 'proof.md': '![a](d.png)\n![b](./d.png)\n![c](shots/../d.png)\n', 'd.png': 'png' } });
+  const r = run(env, ['12', env.proof]);
+  assert.equal(r.status, 0, r.stderr);
+  const { args, body } = r.publishes[0];
+  assert.deepEqual(flagValues(args, '--attach'), ['d.png#a']);
+  assert.equal(body.match(/\]\(d\.png\)/g).length, 3);
+});
+
+test('accepts video files', () => {
+  const env = setup({ files: { 'proof.md': '![demo](demo.mp4)\n![ios](ios.mov)\n', 'demo.mp4': 'v', 'ios.mov': 'v' } });
+  const r = run(env, ['12', env.proof]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(flagValues(r.publishes[0].args, '--attach').length, 2);
+});
+
+test('refuses a short commit id in head.txt', () => {
+  const env = setup({ files: { 'proof.md': 'x\n' }, head: 'aaaaaaa' });
+  const r = run(env, ['12', env.proof]);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /head\.txt/);
+  assert.equal(r.publishes.length, 0);
+});
+
+test('refuses a folder with no proof.md', () => {
+  const env = setup({ files: {} });
+  const r = run(env, ['12', env.proof]);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /proof\.md/);
+});
+
+test('--require-readme refuses a blank README.md', () => {
+  const env = setup({ files: { 'proof.md': 'x\n', 'README.md': ' \n' } });
+  const r = run(env, ['12', env.proof, '--require-readme']);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /README\.md/);
+});
+
+test('a failed publish exits 3 with GitHub\'s message, not the usage line', () => {
+  const env = setup({ files: { 'proof.md': 'x\n' } });
+  const r = run(env, ['12', env.proof], { FAKE_PUBLISH_FAIL: '1' });
+  assert.equal(r.status, 3);
+  assert.match(r.stderr, /HTTP 422/);
+  assert.doesNotMatch(r.stderr, /usage:/);
 });
