@@ -29,7 +29,7 @@ if (args[0] === 'pr' && args[1] === 'view') {
 if (args[0] === 'api' && args[1] === 'markdown') {
   const md = fs.readFileSync(0, 'utf8');
   log({ args, rendered: md });
-  if (process.env.FAKE_RENDER_FAIL) { process.stderr.write('HTTP 503'); process.exit(1); }
+  if (process.env.FAKE_RENDER_FAIL || (process.env.FAKE_RENDER_FAIL_AFTER_PUBLISH && fs.existsSync(process.env.FAKE_LOG + '.body'))) { process.stderr.write('HTTP 503'); process.exit(1); }
   // FAKE_RENDER answers the check before upload; FAKE_RENDER_STORED the read-back after it.
   const readBack = fs.existsSync(process.env.FAKE_LOG + '.body');
   const canned = readBack ? process.env.FAKE_RENDER_STORED : process.env.FAKE_RENDER;
@@ -70,7 +70,7 @@ if (args[0] === 'api' && args[1] === '--hostname') {
   const published = fs.readFileSync(process.env.FAKE_LOG + '.body', 'utf8');
   const body = process.env.FAKE_STORED_BODY ?? published;
   const count = Number(process.env.FAKE_VERSIONS || 1);
-  const versions = Array.from({ length: count }, (_, i) => ({ version: count - i }));
+  const versions = Array.from({ length: count }, (_, i) => ({ version: count - i, commit_oid: i === 0 ? (process.env.FAKE_STORED_COMMIT ?? process.env.FAKE_HEAD) : 'c'.repeat(40) })).slice(0, Number(process.env.FAKE_PAGE || count));
   process.stdout.write(JSON.stringify({ artifact: { number: 7, body }, versions }));
   process.exit(0);
 }
@@ -141,7 +141,7 @@ test('publishes proof.md pinned to head.txt, attaching every image and video in 
   assert.match(r.stdout, new RegExp(`${PR_URL}/artifacts/7`));
   assert.match(r.stdout, /aaaaaaaaaaaa/);
   const readBack = r.calls.find((c) => c.args[0] === 'api' && c.args[1] === '--hostname');
-  assert.deepEqual(readBack.args, ['api', '--hostname', 'github.com', 'repos/acme/app/pulls/12/artifacts/7']);
+  assert.deepEqual(readBack.args, ['api', '--hostname', 'github.com', 'repos/acme/app/pulls/12/artifacts/7?per_page=2']);
 });
 
 test('the body file sits in the proof folder while publishing, and is removed afterwards', () => {
@@ -388,4 +388,42 @@ test('a failed rollback exits 3 and says to fix the artifact by hand', () => {
   const r = run(env, ['12', env.proof], { FAKE_STORED_BODY: BROKEN, FAKE_RENDER: BROKEN_HTML, FAKE_RENDER_STORED: BROKEN_HTML, FAKE_ROLLBACK_FAIL: '1' });
   assert.equal(r.status, 3);
   assert.match(r.stderr, /could not be rolled back/);
+});
+
+// Review round 4 (claims-auditor, 2026-12-16): never delete an updated artifact, and act
+// only on the version just published.
+
+test('never deletes an updated artifact when its previous version is missing from the read-back', () => {
+  const env = setup({ files: { 'proof.md': BROKEN, 'd.png': 'png' } });
+  const r = run(env, ['12', env.proof], { FAKE_STORED_BODY: BROKEN, FAKE_RENDER: BROKEN_HTML, FAKE_RENDER_STORED: BROKEN_HTML, FAKE_VERSIONS: '6', FAKE_PAGE: '1' });
+  assert.equal(r.status, 3);
+  assert.match(r.stderr, /unchecked: .*previous version could not be found/);
+  assert.equal(r.calls.filter((c) => c.args[1] === 'delete' || c.args[1] === 'edit').length, 0);
+});
+
+test('does nothing to an artifact whose read-back is not the version just published', () => {
+  const env = setup({ files: { 'proof.md': BROKEN, 'd.png': 'png' } });
+  const r = run(env, ['12', env.proof], { FAKE_STORED_BODY: BROKEN, FAKE_RENDER: BROKEN_HTML, FAKE_RENDER_STORED: BROKEN_HTML, FAKE_STORED_COMMIT: 'c'.repeat(40) });
+  assert.equal(r.status, 3);
+  assert.match(r.stderr, /created .*artifacts\/7, but it is unchecked: .*another version/);
+  assert.equal(r.calls.filter((c) => c.args[1] === 'delete' || c.args[1] === 'edit').length, 0);
+});
+
+test('a failed read-back render says the artifact is live but unchecked', () => {
+  const env = setup({ files: { 'proof.md': 'x\n' } });
+  // The first render (before upload) succeeds; the fake fails only once a body was published.
+  const r = run(env, ['12', env.proof], { FAKE_RENDER_FAIL_AFTER_PUBLISH: '1' });
+  assert.equal(r.status, 3);
+  assert.match(r.stderr, /created .*artifacts\/7, but it is unchecked: GitHub could not render/);
+});
+
+test('a folder that cannot be written is a refusal, not a crash', { skip: process.getuid?.() === 0 }, () => {
+  const env = setup({ files: { 'proof.md': 'x\n' } });
+  chmodSync(env.proof, 0o555);
+  try {
+    const r = run(env, ['12', env.proof]);
+    refused(r, /^refused: can't write a file in/m);
+  } finally {
+    chmodSync(env.proof, 0o755);
+  }
 });

@@ -133,19 +133,37 @@ function whyNotAttached(src, dir, files) {
 function storedArtifact(url, number) {
   const m = url.match(/^https:\/\/([^/]+)\/([^/]+)\/([^/]+)\/pull\/(\d+)/);
   if (!m) throw new GitHubError(`can't read the repository from ${url}`);
-  const res = gh(['api', '--hostname', m[1], `repos/${m[2]}/${m[3]}/pulls/${m[4]}/artifacts/${number}`]);
+  const res = gh(['api', '--hostname', m[1], `repos/${m[2]}/${m[3]}/pulls/${m[4]}/artifacts/${number}?per_page=2`]);
   if (res.status !== 0) throw new GitHubError(`could not read back artifact ${number}: ${(res.stderr || res.stdout).trim()}`);
   return JSON.parse(res.stdout);
 }
 
-// Puts the artifact back as it was before this run: the previous version, or none.
-function rollBack(url, number, versions) {
+// Puts the artifact back as it was before this run. A new one is deleted. An updated one
+// gets its previous version back, and is never deleted: deleting loses its history.
+function rollBack(url, number, action, versions) {
   const previous = versions[1];
-  const res = previous
-    ? gh(['pr-artifact', 'edit', url, number, '--restore-version', String(previous.version)])
-    : gh(['pr-artifact', 'delete', url, number, '--yes']);
+  if (action === 'updated' && !previous) {
+    throw new GitHubError(`artifact ${number} has broken images and its previous version could not be found. Restore it by hand: gh pr-artifact edit ${url} ${number} --restore-version <number>`);
+  }
+  const res = action === 'created'
+    ? gh(['pr-artifact', 'delete', url, number, '--yes'])
+    : gh(['pr-artifact', 'edit', url, number, '--restore-version', String(previous.version)]);
   if (res.status !== 0) throw new GitHubError(`artifact ${number} has broken images and could not be rolled back: ${(res.stderr || res.stdout).trim()}. Fix it with gh pr-artifact.`);
-  return previous ? `restored version ${previous.version}` : 'deleted it';
+  return action === 'created' ? 'deleted it' : `restored version ${previous.version}`;
+}
+
+// Reads the published artifact back and undoes it if a local image is left in it.
+function checkPublished(url, number, action, head) {
+  const stored = storedArtifact(url, number);
+  const versions = stored.versions ?? [];
+  if (versions[0]?.commit_oid !== head || typeof stored.artifact?.body !== 'string') {
+    throw new GitHubError(`reading artifact ${number} back gave another version than the one just published; check it by hand`);
+  }
+  const left = renderedLocalImages(stored.artifact.body);
+  if (left.length) {
+    const undone = rollBack(url, number, action, versions);
+    throw new Refusal(`the extension could not link ${left.join(', ')}, so the artifact would show broken images; ${undone}. Show each image as an inline ![alt](path), not inside a footnote or a block quote, and publish again.`);
+  }
 }
 
 // Writes the body into the proof folder, where the extension resolves the report's paths,
@@ -205,11 +223,11 @@ function main() {
   if (!line) throw new GitHubError(`published, but could not read the artifact number to check it: ${res.stdout.trim()}`);
   const [action, number] = line.split('\t');
 
-  const stored = storedArtifact(url, number);
-  const left = renderedLocalImages(stored.artifact.body);
-  if (left.length) {
-    const undone = rollBack(url, number, stored.versions ?? []);
-    throw new Refusal(`the extension could not link ${left.join(', ')}, so the artifact would show broken images; ${undone}. Show each image as an inline ![alt](path), not inside a footnote or a block quote, and publish again.`);
+  try {
+    checkPublished(url, number, action, head);
+  } catch (err) {
+    if (err instanceof GitHubError) err.message = `${action} ${url}/artifacts/${number}, but it is unchecked: ${err.message}`;
+    throw err;
   }
   process.stdout.write(`${action} ${opts.name} artifact for ${head.slice(0, 12)}, ${files.size} attachment(s), images checked: ${url}/artifacts/${number}\n`);
 }
