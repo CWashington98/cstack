@@ -1,11 +1,14 @@
 // Runs skills/verify/scripts/pr-proof-artifact.mjs against a fake `gh` on PATH.
 // The fake records every call, so each test checks what would have reached GitHub.
-import { test } from 'node:test';
+// Its `api markdown` answer is GitHub's real rendering where a test depends on it
+// (captured from POST /markdown on 2026-12-16), and its `pr-artifact publish` applies
+// the real extension's argument checks: no alt text on a video, no file attached twice.
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync, existsSync } from 'node:fs';
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const script = join(dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'verify', 'scripts', 'pr-proof-artifact.mjs');
@@ -13,36 +16,50 @@ const HEAD = 'a'.repeat(40);
 const OTHER = 'b'.repeat(40);
 const PR_URL = 'https://github.com/acme/app/pull/12';
 
-// A fake gh: `pr view` answers with FAKE_HEAD, `pr-artifact publish` copies its body file
-// and argv into the log and answers like the real extension does.
 const FAKE_GH = `#!/usr/bin/env node
 const fs = require('node:fs');
+const path = require('node:path');
 const args = process.argv.slice(2);
-const log = process.env.FAKE_LOG;
-const entry = { args, cwd: process.cwd() };
-if (args[0] === 'pr-artifact' && args[1] === '--help') {
-  if (process.env.FAKE_NO_EXT) { process.stderr.write('unknown command "pr-artifact"'); process.exit(1); }
-  process.exit(0);
-}
+const log = (entry) => fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify(entry) + '\\n');
+if (args[0] === 'pr-artifact' && args[1] === '--help') process.exit(process.env.FAKE_NO_EXT ? 1 : 0);
 if (args[0] === 'pr' && args[1] === 'view') {
   process.stdout.write(JSON.stringify({ headRefOid: process.env.FAKE_HEAD, url: '${PR_URL}' }));
   process.exit(0);
 }
-if (args[0] === 'pr-artifact' && args[1] === 'publish') {
-  if (process.env.FAKE_PUBLISH_FAIL) { process.stderr.write('HTTP 422: Validation failed'); process.exit(1); }
-  const i = args.indexOf('--body-file');
-  entry.body = fs.readFileSync(args[i + 1], 'utf8');
-  entry.attachedExist = args.flatMap((a, j) => (args[j - 1] === '--attach' ? [fs.existsSync(a.split('#')[0])] : []));
-  fs.appendFileSync(log, JSON.stringify(entry) + '\\n');
-  process.stdout.write('created\\t7\\tproof\\t\\n');
+if (args[0] === 'api' && args[1] === 'markdown') {
+  const md = fs.readFileSync(0, 'utf8');
+  log({ args, rendered: md });
+  if (process.env.FAKE_RENDER_FAIL) { process.stderr.write('HTTP 503'); process.exit(1); }
+  if (process.env.FAKE_RENDER !== undefined) { process.stdout.write(process.env.FAKE_RENDER); process.exit(0); }
+  // Plain ![alt](path) only; tests of other forms pass GitHub's real output in FAKE_RENDER.
+  process.stdout.write(md.replace(/!\\[([^\\]]*)\\]\\(([^)\\s]+)\\)/g, (m, alt, src) => '<img src="' + encodeURI(src) + '" alt="' + alt + '" style="max-width: 100%;">'));
   process.exit(0);
 }
-fs.appendFileSync(log, JSON.stringify(entry) + '\\n');
-process.exit(0);
+if (args[0] === 'pr-artifact' && args[1] === 'publish') {
+  const at = (flag) => args[args.indexOf(flag) + 1];
+  const attach = args.flatMap((a, i) => (args[i - 1] === '--attach' ? [a] : []));
+  const inodes = new Map();
+  for (const a of attach) {
+    const [file, alt] = a.split('#');
+    if (alt !== undefined && /\\.(mp4|mov)$/i.test(file)) { process.stderr.write('cannot set alt text on video'); process.exit(1); }
+    const { ino } = fs.statSync(path.resolve(file));
+    if (inodes.has(ino)) { process.stderr.write(inodes.get(ino) + ' and ' + file + ' are the same file; attached files must be unique'); process.exit(1); }
+    inodes.set(ino, file);
+  }
+  if (process.env.FAKE_PUBLISH_FAIL) { process.stderr.write('HTTP 422: Validation failed'); process.exit(1); }
+  log({ args, cwd: process.cwd(), body: fs.readFileSync(path.resolve(at('--body-file')), 'utf8'), attach });
+  process.stdout.write('created\\t7\\t' + at('--name') + '\\t\\n');
+  process.exit(0);
+}
+log({ args });
 `;
+
+const roots = [];
+after(() => roots.forEach((r) => rmSync(r, { recursive: true, force: true })));
 
 function setup({ files = {}, head = HEAD } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'pr-proof-artifact-'));
+  roots.push(root);
   const bin = join(root, 'bin');
   const proof = join(root, 'proof');
   mkdirSync(bin);
@@ -58,102 +75,202 @@ function setup({ files = {}, head = HEAD } = {}) {
 }
 
 function run(env, args, extraEnv = {}) {
+  rmSync(env.log, { force: true });
   const res = spawnSync(process.execPath, [script, ...args], {
     encoding: 'utf8',
     env: { ...process.env, PATH: `${env.bin}:${process.env.PATH}`, FAKE_LOG: env.log, FAKE_HEAD: HEAD, ...extraEnv },
   });
   const calls = existsSync(env.log) ? readFileSync(env.log, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
-  return { ...res, publishes: calls.filter((c) => c.args[0] === 'pr-artifact' && c.args[1] === 'publish') };
+  const publishes = calls.filter((c) => c.args[0] === 'pr-artifact' && c.args[1] === 'publish');
+  return { ...res, publishes, publish: publishes[0], rendered: calls.find((c) => c.args[0] === 'api')?.rendered };
 }
 
 const flagValue = (args, flag) => args[args.indexOf(flag) + 1];
-const flagValues = (args, flag) => args.flatMap((a, i) => (args[i - 1] === flag ? [a] : []));
+const refused = (r, pattern) => {
+  assert.equal(r.status, 1, `expected a refusal, got exit ${r.status}: ${r.stderr}`);
+  if (pattern) assert.match(r.stderr, pattern);
+  assert.equal(r.publishes.length, 0, 'nothing may be published');
+};
 
-test('publishes proof.md pinned to head.txt, with every local image attached', () => {
+test('publishes proof.md pinned to head.txt, attaching every image and video in the folder', () => {
   const env = setup({
     files: {
       'proof.md': '## Proof\n\n![before](./before.png)\n![after](shots/after.png)\n![remote](https://example.com/x.png)\n',
       'before.png': 'png',
       'shots/after.png': 'png',
+      'extra.gif': 'gif',
+      'notes.txt': 'not media',
     },
   });
   const r = run(env, ['12', env.proof]);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.publishes.length, 1);
-  const { args, body, attachedExist } = r.publishes[0];
-  assert.equal(flagValue(args, '--name'), 'proof');
-  assert.equal(flagValue(args, '--commit'), HEAD);
-  assert.deepEqual(flagValues(args, '--attach').sort(), ['before.png#before', 'shots/after.png#after']);
-  assert.ok(attachedExist.every(Boolean), 'gh runs where the attached paths resolve');
-  assert.match(body, /!\[after\]\(shots\/after\.png\)/);
+  assert.equal(flagValue(r.publish.args, '--name'), 'proof');
+  assert.equal(flagValue(r.publish.args, '--commit'), HEAD);
+  assert.deepEqual(r.publish.attach, ['before.png', 'extra.gif', 'shots/after.png']);
+  assert.equal(r.publish.body, readFileSync(join(env.proof, 'proof.md'), 'utf8'), 'the report goes up as written');
   assert.match(r.stdout, new RegExp(`${PR_URL}/artifacts/7`));
   assert.match(r.stdout, /aaaaaaaaaaaa/);
+});
+
+test('the body file sits in the proof folder while publishing, and is removed afterwards', () => {
+  const env = setup({ files: { 'proof.md': 'x\n' } });
+  const r = run(env, ['12', env.proof]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(realpathSync(r.publish.cwd), realpathSync(env.proof));
+  assert.ok(!flagValue(r.publish.args, '--body-file').includes('/'), 'a name inside the folder');
+  assert.deepEqual(readdirSync(env.proof).sort(), ['head.txt', 'proof.md']);
 });
 
 test('puts README.md at the top of the artifact so readers see where the proof ran', () => {
   const env = setup({ files: { 'proof.md': 'Status: verified live\n', 'README.md': 'Backend: staging. Data: synthetic.\n' } });
   const r = run(env, ['12', env.proof]);
   assert.equal(r.status, 0, r.stderr);
-  const { body } = r.publishes[0];
-  assert.match(body, /^Backend: staging\. Data: synthetic\.\n[\s\S]*Status: verified live/);
+  assert.match(r.publish.body, /^Backend: staging\. Data: synthetic\.\n[\s\S]*Status: verified live/);
 });
 
-test('refuses proof captured for another commit, and publishes nothing', () => {
+test('checks the README images too', () => {
+  const env = setup({ files: { 'proof.md': 'x\n', 'README.md': 'Where: ![env](gone.png)\n' } });
+  refused(run(env, ['12', env.proof]), /gone\.png/);
+});
+
+test('refuses proof captured for another commit', () => {
   const env = setup({ files: { 'proof.md': 'x\n' }, head: OTHER });
   const r = run(env, ['12', env.proof]);
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /bbbbbbbbbbbb/);
+  refused(r, /bbbbbbbbbbbb/);
   assert.match(r.stderr, /aaaaaaaaaaaa/);
-  assert.equal(r.publishes.length, 0);
 });
 
-test('refuses a folder without a valid head.txt', () => {
-  const env = setup({ files: { 'proof.md': 'x\n' }, head: null });
-  const r = run(env, ['12', env.proof]);
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /head\.txt/);
-  assert.equal(r.publishes.length, 0);
-});
+for (const [label, head] of [['no head.txt', null], ['a short commit id', 'aaaaaaa']]) {
+  test(`refuses a folder with ${label}`, () => {
+    const env = setup({ files: { 'proof.md': 'x\n' }, head });
+    refused(run(env, ['12', env.proof]), /head\.txt/);
+  });
+}
 
-test('refuses a report that points at an image that is not there', () => {
+for (const [label, files] of [['a blank proof.md', { 'proof.md': '  \n' }], ['no proof.md', {}]]) {
+  test(`refuses ${label}`, () => {
+    const env = setup({ files });
+    refused(run(env, ['12', env.proof]), /proof\.md/);
+  });
+}
+
+for (const [label, files] of [['no README.md', {}], ['a blank README.md', { 'README.md': ' \n' }]]) {
+  test(`--require-readme refuses ${label}`, () => {
+    const env = setup({ files: { 'proof.md': 'x\n', ...files } });
+    refused(run(env, ['12', env.proof, '--require-readme']), /README\.md/);
+  });
+}
+
+test('refuses an image that is not there', () => {
   const env = setup({ files: { 'proof.md': '![after](after.png)\n' } });
-  const r = run(env, ['12', env.proof]);
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /after\.png/);
-  assert.equal(r.publishes.length, 0);
+  refused(run(env, ['12', env.proof]), /after\.png/);
 });
 
-test('refuses an image path that leaves the proof folder', () => {
-  const env = setup({ files: { 'proof.md': '![x](../secret.png)\n' } });
-  writeFileSync(join(env.root, 'secret.png'), 'png');
-  const r = run(env, ['12', env.proof]);
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /outside/);
-  assert.equal(r.publishes.length, 0);
+test('refuses an image name that differs only in case', () => {
+  const env = setup({ files: { 'proof.md': '![a](D.png)\n', 'd.png': 'png' } });
+  refused(run(env, ['12', env.proof]), /D\.png is not in the proof folder \(the name must match exactly, including case\)/);
 });
 
-test('refuses a file type GitHub will not attach', () => {
+for (const [label, ref] of [['a path out of the folder', '../secret.png'], ['an absolute path', '/tmp/x.png']]) {
+  test(`refuses ${label}`, () => {
+    const env = setup({ files: { 'proof.md': `![x](${ref})\n` } });
+    writeFileSync(join(env.root, 'secret.png'), 'png');
+    refused(run(env, ['12', env.proof]), /outside/);
+  });
+}
+
+test('never attaches a symlink, and refuses a report that shows one', () => {
+  const env = setup({ files: { 'proof.md': '![x](leak.png)\n' } });
+  writeFileSync(join(env.root, 'outside.txt'), 'SECRET');
+  symlinkSync(join(env.root, 'outside.txt'), join(env.proof, 'leak.png'));
+  refused(run(env, ['12', env.proof]), /symbolic link/);
+
+  const quiet = setup({ files: { 'proof.md': 'no images\n' } });
+  writeFileSync(join(quiet.root, 'outside.png'), 'SECRET');
+  symlinkSync(join(quiet.root, 'outside.png'), join(quiet.proof, 'leak.png'));
+  const r = run(quiet, ['12', quiet.proof]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.publish.attach, []);
+});
+
+test('refuses a file type it does not attach', () => {
   const env = setup({ files: { 'proof.md': '![log](out.txt)\n', 'out.txt': 'x' } });
-  const r = run(env, ['12', env.proof]);
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /out\.txt/);
-  assert.equal(r.publishes.length, 0);
+  refused(run(env, ['12', env.proof]), /out\.txt/);
 });
 
-test('--require-readme refuses a folder with no README.md', () => {
-  const env = setup({ files: { 'proof.md': 'x\n' } });
-  const r = run(env, ['12', env.proof, '--require-readme']);
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /README\.md/);
-  assert.equal(r.publishes.length, 0);
+test('a file with two names (hard link) is attached once; showing the second name is refused', () => {
+  const env = setup({ files: { 'proof.md': '![a](d.png)\n', 'd.png': 'png' } });
+  linkSync(join(env.proof, 'd.png'), join(env.proof, 'hard.png'));
+  const r = run(env, ['12', env.proof]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.publish.attach, ['d.png']);
+
+  writeFileSync(join(env.proof, 'proof.md'), '![a](d.png)\n![b](hard.png)\n');
+  refused(run(env, ['12', env.proof]), /hard\.png/);
 });
 
-test('refuses a blank or missing proof.md', () => {
-  const env = setup({ files: { 'proof.md': '  \n' } });
+test('the same file written several ways is attached once', () => {
+  const env = setup({ files: { 'proof.md': '![a](d.png)\n![b](./d.png)\n![c](shots/../d.png)\n', 'd.png': 'png' } });
   const r = run(env, ['12', env.proof]);
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /proof\.md/);
-  assert.equal(r.publishes.length, 0);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.publish.attach, ['d.png']);
+});
+
+test('attaches videos without alt text, as the extension requires', () => {
+  const env = setup({ files: { 'proof.md': '![demo](demo.mp4)\n', 'demo.mp4': 'v', 'ios.mov': 'v' } });
+  const r = run(env, ['12', env.proof]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.publish.attach, ['demo.mp4', 'ios.mov']);
+});
+
+// The forms below depend on how GitHub renders them, so the fake answers with GitHub's output.
+test('accepts a file name with spaces, as GitHub renders it', () => {
+  const env = setup({ files: { 'proof.md': '![sp](<my shot.png>)\n', 'my shot.png': 'png' } });
+  const r = run(env, ['12', env.proof], { FAKE_RENDER: '<p><img src="my%20shot.png" alt="sp" style="max-width: 100%;"></p>' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.publish.attach, ['my shot.png']);
+});
+
+test('checks reference-style images by what GitHub renders', () => {
+  const env = setup({ files: { 'proof.md': '![r][img]\n\n[img]: r.png\n' } });
+  refused(run(env, ['12', env.proof], { FAKE_RENDER: '<p><img src="r.png" alt="r" style="max-width: 100%;"></p>' }), /r\.png/);
+});
+
+test('ignores images GitHub shows as code', () => {
+  const env = setup({ files: { 'proof.md': 'Use `![x](missing.png)`:\n\n```md\n![y](also-missing.png)\n```\n' } });
+  const r = run(env, ['12', env.proof], {
+    FAKE_RENDER: '<p>Use <code>![x](missing.png)</code>:</p>\n<pre><code>![y](also-missing.png)\n</code></pre>',
+  });
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test('ignores remote images', () => {
+  const env = setup({ files: { 'proof.md': '![remote](https://example.com/x.png) ![p](//cdn.example.com/y.png)\n' } });
+  const r = run(env, ['12', env.proof], {
+    FAKE_RENDER: '<img src="https://camo.githubusercontent.com/f8" alt="remote" data-canonical-src="https://example.com/x.png"><img src="" alt="p">',
+  });
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test('sends the whole body, README included, to the renderer', () => {
+  const env = setup({ files: { 'proof.md': 'report\n', 'README.md': 'readme\n' } });
+  const r = run(env, ['12', env.proof]);
+  assert.equal(r.rendered, 'readme\n\n---\n\nreport\n');
+});
+
+for (const tag of ['<img src="h.png">', '<picture><source srcset="dark.png"></picture>', '<video src="demo.mp4"></video>']) {
+  test(`refuses HTML media tags: ${tag}`, () => {
+    const env = setup({ files: { 'proof.md': `${tag}\n`, 'h.png': 'png' } });
+    refused(run(env, ['12', env.proof]), /HTML/);
+  });
+}
+
+test('refuses more images than one publish can attach', () => {
+  const files = { 'proof.md': 'x\n' };
+  for (let i = 0; i < 51; i++) files[`s${i}.png`] = 'png';
+  const env = setup({ files });
+  refused(run(env, ['12', env.proof]), /51/);
 });
 
 test('says how to install the gh extension when it is missing', () => {
@@ -164,112 +281,21 @@ test('says how to install the gh extension when it is missing', () => {
   assert.equal(r.publishes.length, 0);
 });
 
+for (const [label, env] of [['publish', { FAKE_PUBLISH_FAIL: '1' }], ['render', { FAKE_RENDER_FAIL: '1' }]]) {
+  test(`a failed ${label} exits 3 with GitHub's message, not the usage line`, () => {
+    const e = setup({ files: { 'proof.md': 'x\n' } });
+    const r = run(e, ['12', e.proof], env);
+    assert.equal(r.status, 3);
+    assert.match(r.stderr, /HTTP (422|503)/);
+    assert.doesNotMatch(r.stderr, /usage:/);
+    assert.deepEqual(readdirSync(e.proof).sort(), ['head.txt', 'proof.md'], 'no body file left behind');
+  });
+}
+
 test('passes --repo and --name through', () => {
   const env = setup({ files: { 'proof.md': 'x\n' } });
   const r = run(env, ['12', env.proof, '--repo', 'acme/app', '--name', 'proof-ios']);
   assert.equal(r.status, 0, r.stderr);
-  const { args } = r.publishes[0];
-  assert.equal(flagValue(args, '-R'), 'acme/app');
-  assert.equal(flagValue(args, '--name'), 'proof-ios');
-});
-
-// Review round 1 (claims-auditor, 2026-12-16): cases that published broken images or
-// leaked a file from outside the folder.
-
-test('refuses a symlink that points outside the proof folder', () => {
-  const env = setup({ files: { 'proof.md': '![x](leak.png)\n' } });
-  writeFileSync(join(env.root, 'outside.txt'), 'SECRET');
-  symlinkSync(join(env.root, 'outside.txt'), join(env.proof, 'leak.png'));
-  const r = run(env, ['12', env.proof]);
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /outside/);
-  assert.equal(r.publishes.length, 0);
-});
-
-test('refuses an absolute image path', () => {
-  const env = setup({ files: { 'proof.md': '![x](/tmp/x.png)\n' } });
-  const r = run(env, ['12', env.proof]);
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /outside/);
-  assert.equal(r.publishes.length, 0);
-});
-
-for (const [label, report] of [
-  ['a path with spaces', '![shot](<my shot.png>)\n'],
-  ['an HTML <img> tag', '<img src="h.png" width="300">\n'],
-  ['a reference-style image', '![r][img]\n\n[img]: r.png\n'],
-  ['alt text with brackets', '![a [b] c](b.png)\n'],
-]) {
-  test(`refuses ${label} instead of publishing a broken image`, () => {
-    const env = setup({ files: { 'proof.md': report, 'my shot.png': 'png', 'h.png': 'png', 'r.png': 'png', 'b.png': 'png' } });
-    const r = run(env, ['12', env.proof]);
-    assert.equal(r.status, 1, r.stderr);
-    assert.match(r.stderr, /!\[alt\]\(path\)/);
-    assert.equal(r.publishes.length, 0);
-  });
-}
-
-test('ignores image syntax inside code blocks and inline code', () => {
-  const env = setup({ files: { 'proof.md': 'Use `![x](missing.png)` like this:\n\n```md\n![y](also-missing.png)\n<img src="z.png">\n```\n' } });
-  const r = run(env, ['12', env.proof]);
-  assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(flagValues(r.publishes[0].args, '--attach'), []);
-});
-
-test('attaches images the README shows, and refuses a missing one', () => {
-  const ok = setup({ files: { 'proof.md': 'x\n', 'README.md': 'Where: ![env](env.png)\n', 'env.png': 'png' } });
-  const r = run(ok, ['12', ok.proof]);
-  assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(flagValues(r.publishes[0].args, '--attach'), ['env.png#env']);
-
-  const bad = setup({ files: { 'proof.md': 'x\n', 'README.md': '![env](gone.png)\n' } });
-  const r2 = run(bad, ['12', bad.proof]);
-  assert.equal(r2.status, 1);
-  assert.equal(r2.publishes.length, 0);
-});
-
-test('one file written two ways is attached once, under one path', () => {
-  const env = setup({ files: { 'proof.md': '![a](d.png)\n![b](./d.png)\n![c](shots/../d.png)\n', 'd.png': 'png' } });
-  const r = run(env, ['12', env.proof]);
-  assert.equal(r.status, 0, r.stderr);
-  const { args, body } = r.publishes[0];
-  assert.deepEqual(flagValues(args, '--attach'), ['d.png#a']);
-  assert.equal(body.match(/\]\(d\.png\)/g).length, 3);
-});
-
-test('accepts video files', () => {
-  const env = setup({ files: { 'proof.md': '![demo](demo.mp4)\n![ios](ios.mov)\n', 'demo.mp4': 'v', 'ios.mov': 'v' } });
-  const r = run(env, ['12', env.proof]);
-  assert.equal(r.status, 0, r.stderr);
-  assert.equal(flagValues(r.publishes[0].args, '--attach').length, 2);
-});
-
-test('refuses a short commit id in head.txt', () => {
-  const env = setup({ files: { 'proof.md': 'x\n' }, head: 'aaaaaaa' });
-  const r = run(env, ['12', env.proof]);
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /head\.txt/);
-  assert.equal(r.publishes.length, 0);
-});
-
-test('refuses a folder with no proof.md', () => {
-  const env = setup({ files: {} });
-  const r = run(env, ['12', env.proof]);
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /proof\.md/);
-});
-
-test('--require-readme refuses a blank README.md', () => {
-  const env = setup({ files: { 'proof.md': 'x\n', 'README.md': ' \n' } });
-  const r = run(env, ['12', env.proof, '--require-readme']);
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /README\.md/);
-});
-
-test('a failed publish exits 3 with GitHub\'s message, not the usage line', () => {
-  const env = setup({ files: { 'proof.md': 'x\n' } });
-  const r = run(env, ['12', env.proof], { FAKE_PUBLISH_FAIL: '1' });
-  assert.equal(r.status, 3);
-  assert.match(r.stderr, /HTTP 422/);
-  assert.doesNotMatch(r.stderr, /usage:/);
+  assert.equal(flagValue(r.publish.args, '-R'), 'acme/app');
+  assert.equal(flagValue(r.publish.args, '--name'), 'proof-ios');
 });
