@@ -28,12 +28,14 @@ Listed in [picks.txt](picks.txt), each pinned to a commit.
 
 | From | Skills |
 |---|---|
-| [tstack](https://github.com/t3dotgg/tstack) (Theo Browne) | `full-send`, `full-stop`, `council`, `sol-loop`, `file-pr`, `takeover`, `babysit-pr`, `modernize`, `leaving-pr-comments` |
+| [tstack](https://github.com/t3dotgg/tstack) (Theo Browne) | `full-send`, `full-stop`, `council`, `sol-loop`, `file-pr`, `takeover`, `babysit-pr`, `modernize`, `catch-up`, `leaving-pr-comments` |
 | [pstack](https://github.com/cursor/plugins/tree/main/pstack) (Lauren Tan) | `unslop`, `typescript-best-practices`, `show-me-your-work` |
 | [cursor-team-kit](https://github.com/cursor/plugins/tree/main/cursor-team-kit) (Cursor) | `verify-this` |
 | [mattpocock/skills](https://github.com/mattpocock/skills) (Matt Pocock) | `tdd`, `grill-with-docs`, `improve-codebase-architecture`, `prototype`, `handoff` |
 
 Some picks call each other. `full-send` uses `sol-loop`, `file-pr` and `babysit-pr`, so they are picked together.
+
+Saying “catch me up” invokes `catch-up`. It can close obsolete work, post comments using `leaving-pr-comments`, clean up resources, or rebase and push an active branch with `--force-with-lease`. For a summary alone, ask for a read-only status report.
 
 ## Install
 
