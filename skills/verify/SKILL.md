@@ -36,6 +36,21 @@ Each pull request gets exactly one status, tied to its latest commit. A new comm
 
 If the repository has an app verification skill (for example `.claude/skills/verify-<app>/`), run live checks through it.
 
+## Publishing the proof on the pull request
+
+On GitHub, also publish the proof as a pull request artifact. It appears on the PR's Artifacts tab and is tied to the commit it proves, and a later push hides it, the same way a new commit clears the status. The artifact is added on top of the PR body, never instead of it: people who haven't turned on the preview see only the body. Follow the repository's own rules for the body as before.
+
+1. For each head commit, put the proof in one folder:
+   - `head.txt`, holding the output of `git rev-parse HEAD`
+   - `proof.md`, holding the status line, the commands and their results, the reviewers' verdicts, and the screenshots linked by relative path, like `![after](after.png)`. Use Markdown images only, never HTML `<img>` tags.
+   - `README.md` (optional), saying where the proof ran and what data it shows
+   - the screenshots and videos (png, jpg, gif, webp, mp4, mov). Every one in the folder is attached, and any the report doesn't show is added at the end, so keep only proof in the folder.
+2. After pushing, run `node <this skill's folder>/scripts/pr-proof-artifact.mjs <pr> <folder>`. Add `--require-readme` when the repository has a data rule for proof. The repository's rules on where proof may be captured still apply, because the artifact lives on the PR.
+3. Give the user the artifact link the script prints.
+4. After a new commit, capture again into a new folder and publish again. The script refuses a folder captured for any other commit, and it refuses when the report shows an image it can't attach. After publishing, it reads the artifact back. If an image didn't link, it undoes the publish and refuses. Either way it says which image and why.
+
+It needs `gh extension install github/gh-pr-artifact`. To see the tab: profile picture > Feature preview > Pull Request Artifacts. If the script can't publish (missing extension, the preview unavailable), report it and carry on. The PR body is still the proof of record.
+
 ## Sizing the checks to the risk
 
 | Risk | Example | What to run |
