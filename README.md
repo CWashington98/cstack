@@ -7,7 +7,7 @@ cstack is a list of skills and nothing else. A few are written here. The rest co
 ## From an idea to a reviewed PR
 
 - **Before coding**, use `/grill-spec` to settle the examples and proof in the project's OpenSpec flow. Use `/prototype` if trying an example would settle a choice. A discussion stays in chat.
-- **When splitting approved work**, use `/run-on-fleet`. Its [batch selector](skills/run-on-fleet/selection.md) works locally with Node 20+. Remote assignment needs T3 and the owner's fleet-dispatch setup.
+- **When splitting approved work**, use `/run-on-fleet`. Where the shared configuration makes this the default, agents can select machines without a separate request. Its [batch selector](skills/run-on-fleet/selection.md) works locally with Node 20+. Remote assignment needs T3 and the owner's fleet-dispatch setup.
 - **At the end**, use `/verify` to compare what ran with the agreed examples. The optional [scenario report](skills/verify/scenarios.md) flags missing, skipped and inconsistent evidence.
 - **Choose a stopping point**. Ask for `/full-stop` to leave a reviewed PR open for you. Explicitly request `/full-send` to include the merge once all gates pass. The installer applies [these changes](delivery.patch) to the pinned delivery skills. “Full stop” used as punctuation starts nothing.
 - **Any time**, use `/show-status` for a read-only update. Add `visual` for a chart. Several PRs get a visual with blockers, proof links and merge order automatically.
@@ -42,7 +42,7 @@ Listed in [picks.txt](picks.txt), each pinned to a commit.
 | [tstack](https://github.com/t3dotgg/tstack) (Theo Browne) | `full-send`, `full-stop`, `council`, `sol-loop`, `file-pr`, `takeover`, `babysit-pr`, `modernize`, `leaving-pr-comments` |
 | [pstack](https://github.com/cursor/plugins/tree/main/pstack) (Lauren Tan) | `unslop`, `typescript-best-practices`, `show-me-your-work` |
 | [cursor-team-kit](https://github.com/cursor/plugins/tree/main/cursor-team-kit) (Cursor) | `verify-this` |
-| [mattpocock/skills](https://github.com/mattpocock/skills) (Matt Pocock) | `tdd`, `grill-with-docs`, `improve-codebase-architecture`, `prototype`, `handoff` |
+| [mattpocock/skills](https://github.com/mattpocock/skills) (Matt Pocock) | `tdd`, `grill-with-docs`, `improve-codebase-architecture`, `prototype`, `handoff`, `grilling`, `domain-modeling`, `codebase-design` |
 
 Some picks call each other. For example, `full-stop` uses `full-send` for checks and `show-status` for the handoff.
 
