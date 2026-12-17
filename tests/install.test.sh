@@ -33,6 +33,11 @@ for target in "$CLAUDE_CONFIG_DIR/skills" "$CODEX_HOME/skills"; do
     check "$target/$name has a SKILL.md named $name" \
       "grep -qE '^name: *[\"'\'']?$name[\"'\'']?\s*$' '$target/$name/SKILL.md'"
   done
+  # Check the complete set of planning dependencies.
+  check "verify includes the scenario runner and guide" "[ -s '$target/verify/scenario-proof.mjs' ] && [ -s '$target/verify/scenarios.md' ]"
+  for name in grill-spec grilling domain-modeling codebase-design; do
+    check "workflow dependency $name" "[ -s '$target/$name/SKILL.md' ]"
+  done
 done
 for name in $(grep -vE '^\s*(#|$)' "$here/picks.txt" | awk '{ for (i = 4; i <= NF; i++) print $i }'); do
   check "pick $name carries its source's license" "grep -q 'MIT License' '$CLAUDE_CONFIG_DIR/skills/$name/LICENSE'"

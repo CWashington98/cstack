@@ -1,6 +1,6 @@
 # Planning the proof
 
-Decide how each piece of work will be proven before it is built. Write that down in the spec and the plan, so a reviewer can check the proof against what was promised.
+Decide what would prove each outcome before building. Follow the project’s own format and approval order first. When scenarios must stay observable, keep paths and commands in tasks and link them by the native scenario ID. Use these defaults only where the project leaves the format open.
 
 ## In specs: the "Proved by" line
 
@@ -21,6 +21,8 @@ Every scenario in a spec gets a "Proved by" line. It names three things:
 ```
 
 Write the pass condition as a property, such as "the bytes match the stored file", not as an exact value, such as "the address equals this text". See rule 6 in [proof-standard.md](proof-standard.md).
+
+For an [OpenSpec trial](scenarios.md), give each in-scope example a stable ID. During grilling agree which substitutions still prove it and which shortcuts would invalidate it. For example, tapping Sync Now cannot prove automatic upload.
 
 ## In plans: every item names its evidence
 
@@ -51,4 +53,4 @@ The plan has one "Done when:" line with a count, for example "Done when: all 12 
 
 ## Small units that end in a checkable state
 
-Each unit of work is small and ends in a state someone can check: one function and its tests, or one bug fix. Commit the failing test before the fix, so the history shows it failed first.
+Each unit of work is small and ends in a state someone can check: one function and its tests, or one bug fix. Run the failing example before the fix and save the failure. Follow the project’s commit rules.

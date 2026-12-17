@@ -1,6 +1,6 @@
 ---
 name: verify
-description: The proof standard for any claim that work works, and how to plan the proof before building. Use when writing a spec or plan, when filling a pull request's Evidence section or choosing its status, and before saying anything is done, fixed or working.
+description: Use when checking whether the agreed examples actually work, reporting evidence or deciding if a PR is ready.
 ---
 
 # verify
@@ -8,6 +8,8 @@ description: The proof standard for any claim that work works, and how to plan t
 Tests prove that code passes tests. They don't prove that the product works. This skill says what counts as proof, and how to plan it before the work starts.
 
 ## Before building: plan the proof
+
+For OpenSpec work, use the examples agreed during `/grill-spec`. Follow the repository’s task, coverage, approval and review formats. Use the [advisory scenario report](scenarios.md) where it fits. The planning conventions below are defaults for projects without their own format.
 
 Read [planning.md](planning.md). In short:
 
@@ -21,6 +23,8 @@ Read [planning.md](planning.md). In short:
 Read [proof-standard.md](proof-standard.md) before any live check, and before claiming anything works. Its ten rules apply to every check, by every agent.
 
 ## After proving: the status
+
+If a scenario plan exists, run its report on the reviewed commit. Include the gaps and artifact paths in the proof. A complete report alone cannot establish live verification.
 
 Each pull request gets exactly one status, tied to its latest commit. A new commit clears it.
 
