@@ -1,0 +1,4 @@
+interface:
+  display_name: "Run On Fleet"
+  short_description: "Split approved work across available machines"
+  default_prompt: "Use $run-on-fleet to split approved work across available machines."
