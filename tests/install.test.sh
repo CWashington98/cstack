@@ -27,6 +27,8 @@ echo "old copy" >"$CLAUDE_CONFIG_DIR/skills/council/SKILL.md"
 install
 
 for target in "$CLAUDE_CONFIG_DIR/skills" "$CODEX_HOME/skills"; do
+  check "catch-up and its comment dependency are installed together" \
+    "[ -s '$target/catch-up/SKILL.md' ] && [ -s '$target/leaving-pr-comments/SKILL.md' ]"
   for name in $expected; do
     check "$target/$name has a SKILL.md named $name" \
       "grep -qE '^name: *[\"'\'']?$name[\"'\'']?\s*$' '$target/$name/SKILL.md'"
