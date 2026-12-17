@@ -39,6 +39,10 @@ for f in "$here"/agents/*.md; do
   name=$(basename "$f" .md)
   check "agent $name installed with a matching name" "grep -q '^name: $name$' '$CLAUDE_CONFIG_DIR/agents/$name.md'"
 done
+for target in "$CLAUDE_CONFIG_DIR/skills" "$CODEX_HOME/skills"; do
+  check "fleet skill installed" "[ -s '$target/run-on-fleet/SKILL.md' ]"
+  check "fleet planner installed" "[ -s '$target/run-on-fleet/scripts/select-work.mjs' ]"
+done
 check "the user's own skill is untouched" "[ \"\$(cat '$CLAUDE_CONFIG_DIR/skills/my-own/SKILL.md')\" = mine ]"
 check "a replaced skill is backed up" "grep -rqx 'old copy' '$CLAUDE_CONFIG_DIR/skills/.cstack-backup'"
 
