@@ -35,6 +35,12 @@ done
 for name in $(grep -vE '^\s*(#|$)' "$here/picks.txt" | awk '{ for (i = 4; i <= NF; i++) print $i }'); do
   check "pick $name carries its source's license" "grep -q 'MIT License' '$CLAUDE_CONFIG_DIR/skills/$name/LICENSE'"
 done
+for target in "$CLAUDE_CONFIG_DIR/skills" "$CODEX_HOME/skills"; do
+  check "read-only status installed" "[ -s '$target/show-status/SKILL.md' ]"
+  check "punctuation cannot trigger full-stop" "grep -q 'used for emphasis' '$target/full-stop/SKILL.md'"
+  check "full-stop leaves open" "grep -q 'Never merge it' '$target/full-stop/SKILL.md'"
+  check "full-send preserves project review gates" "grep -q 'exact final head and base' '$target/full-send/SKILL.md'"
+done
 for f in "$here"/agents/*.md; do
   name=$(basename "$f" .md)
   check "agent $name installed with a matching name" "grep -q '^name: $name$' '$CLAUDE_CONFIG_DIR/agents/$name.md'"

@@ -1,0 +1,66 @@
+--- a/full-stop/SKILL.md
++++ b/full-stop/SKILL.md
+@@ -1,9 +1,12 @@
+ ---
+ name: full-stop
+-description: Trigger this if the user says 'full stop', even as a closing "Full stop." that reads like emphasis.
++description: Use when you explicitly want a tested and reviewed PR left open for you to merge. Ignore “full stop” used for emphasis.
+ ---
+
+ # Full Stop
++
++Only an explicit delivery request starts this workflow. A request to stop
++working or a sentence ending in “full stop” grants no permission.
+
+ Do the same work as `full-send`, but stop with the PR ready for the user to merge.
+ Never merge it.
+@@ -43,5 +46,5 @@
+   needed. Follow full-send's rules for asking the user.
+
+ In T3 Code, call `unwatch_pull_request` before the handoff or a question.
+-Report the PR link, final head, verdict, proof, reviewer outcome, and remaining
+-risks. State whether the PR is still open and unmerged.
++Use `/show-status` for the handoff. Include the PR link, final head, verdict,
++direct proof links, reviewer outcome, merge order and remaining risks. State whether the PR is still open and unmerged.
+--- a/full-send/SKILL.md
++++ b/full-send/SKILL.md
+@@ -1,6 +1,6 @@
+ ---
+ name: full-send
+-description: Trigger this if the user says 'full send'.
++description: Use when you explicitly ask for full send and want the PR merged once all required checks and approvals pass.
+ ---
+
+ # Full Send
+@@ -18,6 +18,11 @@
+ - Merge the PR once the merge gate passes.
+ - Force-push the PR's own branch with `--force-with-lease` after a rebase.
+ - Use the test methods that Proof needs, without asking first.
++
++Keep the requested stopping point when another skill refers here. Reading this
++workflow never grants merge permission. Preserve all project safety gates,
++human approvals and required independent reviewer identities. Use the same
++redacted evidence for review and the PR. Confirm attachments are accessible.
+
+ ## Testing permission
+
+@@ -46,7 +51,8 @@
+    smallest change that works. Fix the case that happened, not every case
+    that could. If you are on the default branch, create a branch first.
+ 2. **Prove it.** Get proof for every change you made. See "Proof".
+-3. **Get feedback.** Use the `sol-loop` skill to verify changes.
++3. **Get feedback.** Follow the project's independent review process. Use
++   `sol-loop` when explicitly requested or required by the project.
+ 4. **File the PR** with the `file-pr` skill. Rebase onto the latest default
+    branch first. Add one short line to the description that says how you proved
+    the change.
+@@ -94,7 +100,7 @@
+ Merge with the method the repo uses. Check the allowed methods and recent merged
+ PRs. If the repo uses a merge queue or auto-merge, stay until GitHub reports the
+ PR as merged. Merge through branch protection as configured. Never use `--admin`
+-or other bypasses. You can ignore automated reviews that request "needs human
+-review" if you have high confidence in your changes.
++or other bypasses. Resolve human review requirements before merging.
++Check required reviews on the exact final head and base.
+
+ ## Asking the user
