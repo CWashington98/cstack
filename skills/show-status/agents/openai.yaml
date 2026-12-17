@@ -1,0 +1,4 @@
+interface:
+  display_name: "Show Status"
+  short_description: "See progress, proof and blockers without making changes"
+  default_prompt: "Use $show-status to see progress, proof and blockers without making changes."

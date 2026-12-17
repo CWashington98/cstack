@@ -66,6 +66,9 @@ main() {
     done
   done <"$src/picks.txt"
 
+  # Adapt only the two pinned delivery workflows. A mismatch stops before installation.
+  (cd "$work/skills" && git apply --no-index "$src/delivery.patch") || fail "check delivery.patch against the tstack pin"
+
   # 3. Install.
   place "$work/skills" "$claude/skills"
   if [ -d "$codex" ]; then

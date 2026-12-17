@@ -4,16 +4,27 @@ The agent skills Crishon uses every day, in every project. They work in Claude C
 
 cstack is a list of skills and nothing else. A few are written here. The rest come from other people's stacks and are installed from their repositories at a pinned commit.
 
+## From an idea to a reviewed PR
+
+- **Before coding**, use `/grill-spec` to settle the examples and proof in the project's OpenSpec flow. Use `/prototype` if trying an example would settle a choice. A discussion stays in chat.
+- **When splitting approved work**, use `/run-on-fleet`. Where the shared configuration makes this the default, agents can select machines without a separate request. Its [batch selector](skills/run-on-fleet/selection.md) works locally with Node 20+. Remote assignment needs T3 and the owner's fleet-dispatch setup.
+- **At the end**, use `/verify` to compare what ran with the agreed examples. The optional [scenario report](skills/verify/scenarios.md) flags missing, skipped and inconsistent evidence.
+- **Choose a stopping point**. Ask for `/full-stop` to leave a reviewed PR open for you. Explicitly request `/full-send` to include the merge once all gates pass. The installer applies [these changes](delivery.patch) to the pinned delivery skills. “Full stop” used as punctuation starts nothing.
+- **Any time**, use `/show-status` for a read-only update. Add `visual` for a chart. Several PRs get a visual with blockers, proof links and merge order automatically.
+
 ## Skills
 
 ### Written here
 
-| Skill | Say | What it does |
+| Skill | Say | When to use it |
 |---|---|---|
-| `plain` | "plain" | Rewrites text so a junior developer or product manager understands it with no outside context. |
-| `verify` | "prove it" | The proof standard: plan the proof before building, then show evidence a person can check. |
-| `overnight` | "I'm going to sleep" | Briefs every session that has work left to keep going alone, and schedules one combined morning report. Needs T3's thread and scheduling tools. |
-| `prune-agent-docs` | "prune agent docs" | Audits agent-facing docs, rules, and skills; converts enforceable prose into lints and tests; runs a blinded ablation eval; deletes text that fails the prune rule. |
+| `grill-spec` | "grill the spec" | When an idea or existing OpenSpec change needs decisions before coding. |
+| `run-on-fleet` | "use the fleet" | When you need a particular machine or want to split approved tasks across machines. |
+| `show-status` | "where are we?" | When you want progress and proof without taking action. |
+| `plain` | "plain" | When readers need to understand the text without outside context. |
+| `verify` | "prove it" | When checking agreed examples before declaring the work done. |
+| `overnight` | "I'm going to sleep" | When leaving sessions running with a morning report. Requires T3 threads and scheduling. |
+| `prune-agent-docs` | "prune agent docs" | When agents miss rules or the same instructions appear in several places. |
 
 ### Agents
 
@@ -31,9 +42,9 @@ Listed in [picks.txt](picks.txt), each pinned to a commit.
 | [tstack](https://github.com/t3dotgg/tstack) (Theo Browne) | `full-send`, `full-stop`, `council`, `sol-loop`, `file-pr`, `takeover`, `babysit-pr`, `modernize`, `catch-up`, `leaving-pr-comments` |
 | [pstack](https://github.com/cursor/plugins/tree/main/pstack) (Lauren Tan) | `unslop`, `typescript-best-practices`, `show-me-your-work` |
 | [cursor-team-kit](https://github.com/cursor/plugins/tree/main/cursor-team-kit) (Cursor) | `verify-this` |
-| [mattpocock/skills](https://github.com/mattpocock/skills) (Matt Pocock) | `tdd`, `grill-with-docs`, `improve-codebase-architecture`, `prototype`, `handoff` |
+| [mattpocock/skills](https://github.com/mattpocock/skills) (Matt Pocock) | `tdd`, `grill-with-docs`, `improve-codebase-architecture`, `prototype`, `handoff`, `grilling`, `domain-modeling`, `codebase-design` |
 
-Some picks call each other. `full-send` uses `sol-loop`, `file-pr` and `babysit-pr`, so they are picked together.
+Some picks call each other. For example, `full-stop` uses `full-send` for checks and `show-status` for the handoff.
 
 Saying “catch me up” invokes `catch-up`. It can close obsolete work, post comments using `leaving-pr-comments`, clean up resources, or rebase and push an active branch with `--force-with-lease`. For a summary alone, ask for a read-only status report.
 
@@ -63,7 +74,7 @@ Then delete any `@cstack` entries under `enabledPlugins` and the `cstack` entry 
 
 - **Add a pick:** add a line to `picks.txt`. Check that the source has a license file first.
 - **Update a pick:** change its commit in `picks.txt`, read what changed upstream, then run `bash tests/install.test.sh`.
-- **Add our own skill:** a folder in `skills/` with a `SKILL.md`, written as plain instructions. If a skill needs a script to work, it probably belongs in a project, not here.
+- **Add our own skill:** a folder in `skills/` with a `SKILL.md`, written as plain instructions. Keep project-specific scripts in the project. Test shared helpers with `node --test tests/*.test.mjs`.
 - **Project-specific skills** stay in that project's `.claude/skills/`.
 
 ## License
