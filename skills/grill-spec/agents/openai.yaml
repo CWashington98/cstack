@@ -1,0 +1,4 @@
+interface:
+  display_name: "Grill Spec"
+  short_description: "Settle an OpenSpec change before building it"
+  default_prompt: "Use $grill-spec to settle an OpenSpec change before building it."
