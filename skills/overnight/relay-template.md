@@ -24,7 +24,7 @@ By <report deadline>, or earlier if your work ends first, post a message in THIS
 3. PRs ready for <owner>: link, destination branch, exact head commit, and the review evidence on that head. Then what merged (link, branch, merge commit) and what is open but not ready (link, head, reason).
 4. Decisions to REVIEW: choices you made on your own. For each: context, options, what you chose, why, and one concrete example.
 5. Decisions to MAKE: what only <owner> can decide. For each: the question, the options with a concrete example of each, and your recommendation.
-6. Diagrams: where a flow, state machine or structure changed, draw it (the `plain` skill's diagram tool) and give the file's absolute path. Skip this if nothing structural changed.
+6. Diagrams: where a flow, state machine or structure changed, draw it (with `plain:to-diagram` if it is available, otherwise as a simple SVG you have looked at) and give the file's absolute path. Skip this if nothing structural changed.
 7. Proof: exact verification commands and results, plus review links. Save long logs in files and give the paths. Say what the proof does not cover.
 8. The shortest exact list of what <owner> must merge, review or decide, in merge order, each with its link.
 Keep secrets and personal or customer data out. Do not claim a merge, approval or test you cannot prove. A combined report across all sessions will be built at <report time> from these reports, so you need not send a notification.

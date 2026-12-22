@@ -44,6 +44,8 @@ Listed in [picks.txt](picks.txt), each pinned to a commit.
 | [cursor-team-kit](https://github.com/cursor/plugins/tree/main/cursor-team-kit) (Cursor) | `verify-this` |
 | [mattpocock/skills](https://github.com/mattpocock/skills) (Matt Pocock) | `tdd`, `grill-with-docs`, `improve-codebase-architecture`, `prototype`, `handoff`, `grilling`, `domain-modeling`, `codebase-design` |
 
+[delivery.patch](delivery.patch) also corrects three picks for this setup: `sol-loop` starts reviewers with the `general` role, `council` names a current Gemini model, and `verify-this` no longer names tools that aren't installed. When you move a pin, check that the patch still applies.
+
 Some picks call each other. For example, `full-stop` uses `full-send` for checks and `show-status` for the handoff.
 
 Saying “catch me up” invokes `catch-up`. It can close obsolete work, post comments using `leaving-pr-comments`, clean up resources, or rebase and push an active branch with `--force-with-lease`. For a summary alone, ask for a read-only status report.

@@ -64,3 +64,47 @@
 +Check required reviews on the exact final head and base.
 
  ## Asking the user
+--- a/council/SKILL.md
++++ b/council/SKILL.md
+@@ -14,7 +14,7 @@
+ or feedback. Use one strong model from each of three different providers, at
+ high reasoning effort. If the user's instructions name council members, use
+ those. Otherwise pick the latest flagship model from each provider, for
+-example Claude Opus, GPT Sol, and Gemini Pro.
++example Claude Opus, GPT Sol, and Gemini Neon.
+ 
+ In T3 Code, use `orchestrator_capabilities` to resolve the models, then
+ `delegate_task` to start one delegate per model in parallel. Elsewhere, use
+@@ -47,7 +47,7 @@
+ | --- | --- | --- |
+ | Claude Opus | 7/10 | 9/10 |
+ | GPT Sol | 8/10 | 10/10 |
+-| Gemini Pro | 7/10 | 9/10 |
++| Gemini Neon | 7/10 | 9/10 |
+ ```
+ 
+ If a delegate gives no score, write `no score`. Do not invent one.
+--- a/sol-loop/SKILL.md
++++ b/sol-loop/SKILL.md
+@@ -47,7 +47,7 @@
+ 
+ In T3, call `orchestrator_capabilities`. Pick the latest Sol unless the user
+ named a version. Do not hardcode an ID. Record provider, model, and effort
+-only if exposed. Use `delegate_task` every round (`role: "review"`,
++only if exposed. Use `delegate_task` every round (`role: "general"`,
+ `mode: "async"`). Save `taskId`. New `clientRequestId` per round.
+ `childThreadId` is storage, not the next target. Do not use
+ `t3_thread_send`, `create_threads`, or `t3_thread_launch` for review.
+--- a/verify-this/SKILL.md
++++ b/verify-this/SKILL.md
+@@ -28,8 +28,8 @@
+ ## Local Surfaces
+ 
+ - Code behavior: focused unit/integration tests or a minimal repro script.
+-- CLI/TUI behavior: `control-cli`, terminal transcript, or demo recording.
+-- UI behavior: `control-ui`, screenshots, accessibility snapshots, or browser traces.
++- CLI/TUI behavior: terminal transcript, or demo recording.
++- UI behavior: screenshots, accessibility snapshots, or browser traces.
+ - API behavior: local HTTP/RPC request and response diff.
+ - Performance: same-machine baseline/treatment timings or CPU profiles.
+ - Memory: heap snapshots before and after the suspected operation.
