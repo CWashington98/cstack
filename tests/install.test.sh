@@ -47,6 +47,10 @@ for target in "$CLAUDE_CONFIG_DIR/skills" "$CODEX_HOME/skills"; do
   check "punctuation cannot trigger full-stop" "grep -q 'used for emphasis' '$target/full-stop/SKILL.md'"
   check "full-stop leaves open" "grep -q 'Never merge it' '$target/full-stop/SKILL.md'"
   check "full-send preserves project review gates" "grep -q 'exact final head and base' '$target/full-send/SKILL.md'"
+  check "sol-loop starts reviewers with the general role" "grep -q 'role: \"general\"' '$target/sol-loop/SKILL.md' && ! grep -q 'role: \"review\"' '$target/sol-loop/SKILL.md'"
+  check "council names a current Gemini model" "grep -q 'Gemini Neon' '$target/council/SKILL.md' && ! grep -q 'Gemini Pro' '$target/council/SKILL.md'"
+  check "verify-this names no missing tools" "! grep -qE 'control-(cli|ui)' '$target/verify-this/SKILL.md'"
+  check "overnight reports work without the diagram tool" "grep -q 'otherwise as a simple SVG' '$target/overnight/relay-template.md'"
 done
 for f in "$here"/agents/*.md; do
   name=$(basename "$f" .md)
