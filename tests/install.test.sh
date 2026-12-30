@@ -55,6 +55,8 @@ done
 for f in "$here"/agents/*.md; do
   name=$(basename "$f" .md)
   check "agent $name installed with a matching name" "grep -q '^name: $name$' '$CLAUDE_CONFIG_DIR/agents/$name.md'"
+  # An unquoted ": " inside a one-line description is invalid YAML.
+  check "agent $name has a valid description" "! grep -qE '^description: *[^\"'\\''>|].*: ' '$CLAUDE_CONFIG_DIR/agents/$name.md'"
 done
 for target in "$CLAUDE_CONFIG_DIR/skills" "$CODEX_HOME/skills"; do
   check "fleet skill installed" "[ -s '$target/run-on-fleet/SKILL.md' ]"
