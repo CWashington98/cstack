@@ -24,6 +24,7 @@ cstack is a list of skills and nothing else. A few are written here. The rest co
 | `plain` | "plain" | When readers need to understand the text without outside context. |
 | `verify` | "prove it" | When checking agreed examples before declaring the work done. |
 | `overnight` | "I'm going to sleep" | When leaving sessions running with a morning report. Requires T3 threads and scheduling. |
+| `handoff` | `/handoff` | When another session will continue the work, or before you compact a long one. Only you can start it. |
 | `prune-agent-docs` | "prune agent docs" | When agents miss rules or the same instructions appear in several places. |
 
 ### Agents
@@ -42,7 +43,7 @@ Listed in [picks.txt](picks.txt), each pinned to a commit.
 | [tstack](https://github.com/t3dotgg/tstack) (Theo Browne) | `full-send`, `full-stop`, `council`, `sol-loop`, `file-pr`, `takeover`, `babysit-pr`, `modernize`, `catch-up`, `leaving-pr-comments` |
 | [pstack](https://github.com/cursor/plugins/tree/main/pstack) (Lauren Tan) | `unslop`, `typescript-best-practices`, `show-me-your-work` |
 | [cursor-team-kit](https://github.com/cursor/plugins/tree/main/cursor-team-kit) (Cursor) | `verify-this` |
-| [mattpocock/skills](https://github.com/mattpocock/skills) (Matt Pocock) | `tdd`, `grill-with-docs`, `improve-codebase-architecture`, `prototype`, `handoff`, `grilling`, `domain-modeling`, `codebase-design` |
+| [mattpocock/skills](https://github.com/mattpocock/skills) (Matt Pocock) | `tdd`, `grill-with-docs`, `improve-codebase-architecture`, `prototype`, `grilling`, `domain-modeling`, `codebase-design` |
 
 [delivery.patch](delivery.patch) also corrects three picks for this setup: `sol-loop` starts reviewers with the `general` role, `council` names a current Gemini model, and `verify-this` no longer names tools that aren't installed. When you move a pin, check that the patch still applies.
 

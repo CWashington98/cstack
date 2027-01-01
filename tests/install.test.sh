@@ -51,6 +51,7 @@ for target in "$CLAUDE_CONFIG_DIR/skills" "$CODEX_HOME/skills"; do
   check "council names a current Gemini model" "grep -q 'Gemini Neon' '$target/council/SKILL.md' && ! grep -q 'Gemini Pro' '$target/council/SKILL.md'"
   check "verify-this names no missing tools" "! grep -qE 'control-(cli|ui)' '$target/verify-this/SKILL.md'"
   check "overnight reports work without the diagram tool" "grep -q 'otherwise as a simple SVG' '$target/overnight/relay-template.md'"
+  check "handoff notes keep permissions" "grep -q '^- \*\*Permissions:' '$target/handoff/SKILL.md'"
 done
 for f in "$here"/agents/*.md; do
   name=$(basename "$f" .md)
