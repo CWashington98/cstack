@@ -19,6 +19,7 @@ Licenses checked on 2026-11-12. Check again before adding a source.
 |---|---|
 | `plain` | Written here. Its rules draw on the US Federal Plain Language Guidelines (public domain), ASD-STE100 Simplified Technical English, Lauren Tan's `unslop` (MIT) and Matt Pocock's glossary format (MIT). Its pull request layout uses Matt Pocock's `/pr` sections (MIT). |
 | `verify` | Written here. |
+| `handoff` | Based on [Matt Pocock's `handoff`](https://github.com/mattpocock/skills) (MIT, license kept in its folder). Rewritten here to keep permissions, dead ends, checks and open work. |
 | `claims-auditor` agent | The idea comes from the Karen agent in [darcyegb/ClaudeCodeAgents](https://github.com/darcyegb/ClaudeCodeAgents) (MIT). Rewritten here: it re-runs the tests itself, checks scope and returns a ready or not ready verdict. |
 | `runner` agent | Written here. |
 
